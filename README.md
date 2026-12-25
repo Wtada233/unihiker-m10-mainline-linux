@@ -4,16 +4,17 @@
 
 当前板子状态（已实测）：
 
-- 系统只保留 mainline `7.4.0`：原 vendor `unihiker-kernel-6.1.118` 已 purge，`/boot` 只剩 7.4 的启动文件和 dtb/overlay，`/lib/modules` 只有 `7.4.0`；`apt-mark showhold` 只有 `unihiker-kernel-7.4.0`。
+- 系统只保留 mainline `7.4.0`：原 vendor `unihiker-kernel-6.1.118` 已 purge，`/boot` 只剩 7.4 的启动文件和 dtb/overlay，`/lib/modules` 只有 `7.4.0`（backup rootfs 的 6.1.118 残留已删，dpkg 记录已对齐新包）；`apt-mark showhold` 只有 `unihiker-kernel-7.4.0`。
 - `/etc/rk3308bs` 已删除；vendor `usb-rndis-ether.sh` 的 USB MAC 持久化路径改为 `/data/usb-ether-mac.conf`（backup rootfs 也已同步脚本并删除 `/etc/rk3308bs`）。
 - **内核已精简为 UNIHIKER/RK3308 专用配置**：配置以 vendor 的 `unihikerM10_linux_defconfig` 为底，用 mainline 7.4 的 Kconfig 工具解析依赖后，再用 `savedefconfig` 导出 `configs/unihikerM10_mainline_defconfig`（315 行）；构建脚本用 `make unihikerM10_mainline_defconfig`，不再手工改 `.config`。
   - `CONFIG_ARCH_TEGRA` 等其它 ARM64 平台全部关闭；构建日志里只有空目录归档 `AR drivers/*/tegra/built-in.a`，没有 Tegra 代码编译。
-  - Image 从 51M 降到 **15M**，deb 从 38M 降到 **7.2M**，内核模块从 ~1600 个降到 **40 个**（含随内核包构建并安装到 `/lib/modules/7.4.0/updates/` 的 pinpong 模块）。
+  - Image 从 51M 降到 **15M**，deb 从 38M 降到 **7.2M**，内核模块从 ~1600 个降到 **37 个 `.ko`**（含随内核包构建并安装到 `/lib/modules/7.4.0/updates/` 的 pinpong 模块）。
+  - 屏幕驱动 `BACKLIGHT_CLASS_DEVICE=y`、`FB_TFT=y`、`FB_TFT_ILI9341=y` 编入内核（`modules.builtin` 包含 fbtft/fb_ili9341/backlight），启动早期即出现 `/dev/fb0` + fbcon `tty1` 日志；`boot.cmd` 用 `panic=0` 保留 panic 输出，initrd 失败信息写 `/dev/kmsg` 和 `/dev/tty1` 并延迟 30 秒重启。
 
 硬件支持（全部实测正常，`systemctl --failed` 为空）：
 
 - eMMC `mmcblk1` p1–p5、ext4 rootfs、USB DWC2 gadget、RNDIS/ECM/br0 `10.1.2.3` + SSH
-- SPI ILI9341 LCD（fbtft/fb_ili9341，`/dev/fb0`）+ Xorg fbdev + PyboardGUI（`NRestarts=0`）
+- SPI ILI9341 LCD（fbtft/fb_ili9341 built-in，`/dev/fb0` + fbcon tty1）+ Xorg fbdev + PyboardGUI（`NRestarts=0`）
 - 触摸 `ns2009`（`/dev/input/touchscreen`）、gpio-keys、LEDs、watchdog、ramoops/pstore
 - WiFi RTL8723DS（`rtw88_8723ds`，`wlan0` 可扫描；efuse 无 MAC，按板持久化 `/data/wifimac.txt` 后由 udev 设置）
 - 蓝牙 RTL8723DS（`hci_uart`+`btrtl` serdev H5，`hci0` UP RUNNING，BD `00:E0:4C:23:99:87`）
@@ -48,7 +49,7 @@
 # 或 make build
 ```
 
-容器内流程：拉取 pinned mainline 源码并应用 `patches/*.patch` → `make unihikerM10_mainline_defconfig` + `olddefconfig` → 编译 `Image` + modules → 编译 `pinpong-module` submodule 并安装到 `/lib/modules/7.4.0/updates/` → 编译静芯 initramfs（normal + debug）→ 生成 boot.cmd/boot.scr/uEnv.txt/overlay → 组装 `/usr/lib/unihiker-kernel/7.4.0/boot/`、`/lib/modules/7.4.0`、firmware、udev/模块配置 → 用 **gzip** 打包 deb（板子 512M 内存，xz/zstd 高压缩比解压会把 dpkg-deb OOM kill）→ `verify.sh` 校验包内容/哈希/模块。
+容器内流程：拉取 pinned mainline 源码并应用 `patches/*.patch` → `make unihikerM10_mainline_defconfig` + `olddefconfig` → 编译 `Image` + modules（fbtft/fb_ili9341/backlight 为 built-in）→ 编译 `pinpong-module` submodule 并安装到 `/lib/modules/7.4.0/updates/` → 编译静态 initramfs（normal + debug）→ 生成 boot.cmd/boot.scr/uEnv.txt/overlay → 组装 `/usr/lib/unihiker-kernel/7.4.0/boot/`、`/lib/modules/7.4.0`、firmware、udev/模块配置 → 用 **gzip** 打包 deb（板子 512M 内存，xz/zstd 高压缩比解压会把 dpkg-deb OOM kill）→ `verify.sh` 校验包内容/哈希/模块/`modules.builtin`。
 
 ## 板子安装与升级
 
@@ -71,11 +72,13 @@ apt-mark hold unihiker-kernel-7.4.0
 
 ## 产物（`out/`）
 
-- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `d36fd231ecceb020ff5060013781155e2972ffded25a3732c4da04459eb7834d`
-- `Image-7.4.0`：15M，sha256 `3e56d6956d4e6a17fce2b2b09047b450ba7c8dadfa86446ab0246aec2f2f3ced`
-- `config-7.4.0`：sha256 `11f86d0b2f7d44e78ceac2fbc7fbec6716d66b9c5ceab7013bb01f1d68895fba`
-- `initrd.img-7.4.0`：sha256 `9311494edbc982fba5d944387518a9c72894d5506dcd6b6278f3e222a289d555`
-- `modules-7.4.0.tar.gz`：1.3M，sha256 `c1e6d66f228f9c07786162f5a7822c30d1c0ad4fea7acf3a9a5e976e69581d8e`
+- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `e25dd29a3f67f6a6dfa5be155264fb29b3e4e64a135377489304ca3919ffb31b`
+- `Image-7.4.0`：15M（15585288 bytes），sha256 `44420258c1fe6953b8adec7d58bb7b1ea2e22191886521d0773e26850bc75860`
+- `config-7.4.0`：sha256 `918c3ac2c754f3c8e8e43e48e37fe27be74cb7b5b85c156e8c0aff3d65b34948`
+- `initrd.img-7.4.0`：sha256 `d3760f26c6b8e6c9eb3825527c0c4a44d89283b31b7a16d1f808cc75dc3fd14b`
+- `boot.cmd` sha256 `2ac3f86af73669c5fbf0162f2eca0a79a5a964cc9ec3b0c12343bb285881a256`，`boot.scr` sha256 `ed98bbcd44117ec999799f6c0dad7b0e026c323cc9ef3bff07ebf7cf30ee6ff8`
+- `uEnv.txt` sha256 `f21028cf6d024ff02a8ed2b74c9f36c1b948bd9fbe5155dfa67cecf4c50729b7`
+- `modules-7.4.0.tar.gz`：1.3M，sha256 `395bd6bee3630d22c0a4dedf1f774d61fd845b0631a5025b07eb933aea590e18`
 - `pinpong_linux_module.ko`：sha256 `793a0ad6a0cb2f183fb4db0730b2052828fac67a22f39ed2b63e30a462d7b845`
 - `rk3308-m10-mainline.dtbo`：sha256 `4cccd7c03922302f6b4ae9f21015049117f58cd98adba5a70c858251093842ad`
 - `boot.scr`、`boot.cmd`、`uEnv.txt`、`rk3308bs-unihikerM10.dtb`、`initrd-debug.img`、`vmlinux-7.4.0`、`System.map-7.4.0`、`SHA256SUMS`
@@ -85,5 +88,6 @@ apt-mark hold unihiker-kernel-7.4.0
 - `rtw88` probe 时 efuse 无有效 MAC，会先打印一条 `failed to get valid MAC address, using random`，随后 udev 规则按 `/data/wifimac.txt` 设置每板持久 MAC（当前板 `00:e0:4c:7e:5a:ac`，与 vendor 6.1 一致）
 - `bluetoothd` 的 SAP 警告是 Debian 默认权限问题；`drm-logo@0` 空保留内存提示来自 vendor DTB，均无影响
 - pinpong 模块已从 vendor 预编译 6.1 模块反编译重建并适配 7.4，随内核包安装到 `/lib/modules/7.4.0/updates/pinpong_linux_module.ko`；板子和备份 rootfs 的 `/usr/local/.../pinpong/base/gd32/` 下不再保留 `pinpong_linux_module_4_4.ko`、`pinpong_linux_module_6_1.ko` 等旧模块，`anaysis.py` 直接加载内核模块路径。
-- 备份 rootfs（`backup/rsync-trixie-20261219-195800/rootfs` 与 `boot/` 快照）均已同步到 `7.4.0` 内核和新的内核包内容。
+- 备份 rootfs（`backup/rsync-trixie-20261219-195800/rootfs` 与 `boot/` 快照）均已同步到 `7.4.0` 内核和新的内核包内容，并清理了 6.1.118 残留模块、旧 fbtft/backlight 模块及 `/root/xkb-ap` 源码副本；dpkg 记录与 deb 一致（`dpkg --root=... --verify unihiker-kernel-7.4.0` 退出码 0）。
+- **部署注意**：目标 rootfs 必须保持 Debian merged-usr 的 `/lib -> usr/lib` 符号链接；往 rootfs 解包含 `lib/` 目录项的 deb 时不要替换该链接，否则 `/lib/ld-linux-aarch64.so.1` 丢失会导致 initrd `exec /sbin/init` 返回 ENOENT、白屏并约 10 秒一轮重启。
 - 精简配置未启用 `autofs4`，systemd 启动时会留一条 `Failed to find module 'autofs4'`，无功能影响

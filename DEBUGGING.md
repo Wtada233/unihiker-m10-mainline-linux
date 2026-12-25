@@ -29,11 +29,11 @@
 - 内核 panic/复位后，日志留在 RAM 的 ramoops 区域；下一次启动如果进入能挂载 pstore 的系统（vendor 6.1 或带 `/sys` 挂载的 initramfs），可从 `/sys/fs/pstore/console-ramoops-0` 读取。注意：如果一直卡在 mainline 循环重启，需要用能正常启动的镜像/initramfs 去读。
 
 ## 2. panic / 超时自动复位
-- 原厂 boot.cmd 中 `panic=10` 是写死的；测试用 `boot/boot.cmd.mainline` 已改为：
-  - `panic=5`
-  - `earlycon=...`
-  - 可通过 `/boot/uEnv.txt` 的 `extraargs=...` 追加 `ignore_loglevel initcall_debug init=/bin/sh` 等
-- panic 触发后 5 秒自动重启（前提是 kernel 走到 panic 而不是死锁/硬挂）。
+- 原厂 boot.cmd 中 `panic=10` 是写死的；当前 `boot/boot.cmd.mainline` 改为：
+  - `panic=0`（panic 后不自动重启，日志停在已内置驱动点亮的 LCD 屏幕上便于拍照/排查）
+  - `console=tty1 console=ttyS0,1500000n8 loglevel=7`
+  - 可通过 `/boot/uEnv.txt` 的 `extraargs=...` 追加 `earlycon=uart8250,mmio32,0xff0a0000,1500000n8 ignore_loglevel initcall_debug init=/bin/sh` 等
+- panic 触发后不自动重启（前提是 kernel 走到 panic 而不是死锁/硬挂）。
 - 对死锁/硬挂，panic 不会触发，需要 watchdog 或外部复位。
 
 ## 3. Watchdog
@@ -91,7 +91,8 @@
 - vendor DTB：`spi2/spi@ff140000/lcd@0` compatible `ilitek,ili9341`，`reset-gpios`=GPIO44、`dc-gpios`=GPIO46；vendor 内核 `modules.builtin` 包含 `fbtft.ko` + `fb_ili9341.ko`。
 - mainline arm64 defconfig 默认 `# CONFIG_FB_TFT is not set`，所以 `/dev/fb0` 不存在、无 fbcon。
 - 修复：启用 `SPI_ROCKCHIP=y`、`BACKLIGHT_CLASS_DEVICE=y`、`FB_TFT=y`、`FB_TFT_ILI9341=y`（DTB 直接绑定 SPI 驱动，不需要 mainline 已移除的 `fbtft_device`）。驱动名 `fb_ili9341`，240x320 RGB565 stride 480。
-- 验证：主机用 ssh 抓 `/dev/fb0` 转 PNG 可看到 PyboardGUI 欢迎界面。
+- 2026-12-25 最终改为**内置**（`=y`，不再作模块）：`modules.builtin` 含 `fbtft`/`fb_ili9341`/`backlight`，启动极早出现 `/dev/fb0`，`Console: switching to colour frame buffer device 30x40`，fbcon 在 `tty1` 显示启动日志；rootfs 不再需要 fb_ili9341.ko/fbtft.ko/backlight.ko。initrd 失败信息同时写 `/dev/kmsg`、`/dev/console`、`/dev/tty1` 并延迟 30 秒重启。
+- 验证：主机用 ssh 抓 `/dev/fb0` 转 PNG 可看到 PyboardGUI 欢迎界面；`systemctl --failed` 为空。
 
 ### PyboardUI 起不来（GPIO 错误两层）
 1. 第一层：`/sys/class/gpio/export` 不存在。mainline `CONFIG_GPIO_SYSFS` 在 `EXPERT` 菜单下，必须同时 `CONFIG_EXPERT=y` + `CONFIG_GPIO_SYSFS=y`（`CONFIG_GPIO_SYSFS_LEGACY=y` 自动开启）。
@@ -156,9 +157,10 @@
 - **UART4 无响应根因 1**：mainline `dw8250_set_termios` 把 baudclk 设成 `baud*16` 走 frac，RK3308 vendor 需要 <=115200 时 24MHz + 整数分频。已按 vendor 代码移植。
 - **UART4 无响应根因 2**：mainline 8250 使用 DT `dmas`（PL330）时 TX/RX 队列卡死（`TIOCOUTQ` 不清零，TX 引脚不翻转）。禁用 RK3308 UART DMA 后 H5 同步、`rtk_hciattach`、mainline H5 全部正常。
 - **BT 固件/配置**：vendor rootfs 的 `/lib/firmware/rtlbt/rtl8723d_*` 改名成 `rtl_bt/rtl8723ds_*.bin` 也能下载，但会把 BD_ADDR 解析成 `03:87:20:20:20:20`；换成官方 linux-firmware `rtl8723ds_fw.bin` + `rtl8723ds_config.bin` 后地址正确 `00:E0:4C:23:99:87`、HCI 4.2。
-- **rootfs 模块**：mainline 临时 =y 的 `BACKLIGHT_CLASS_DEVICE/FB_TFT/FB_TFT_ILI9341/BRIDGE` 已改回 `=m`，把 `modules-7.4.0.tar.gz` 安装到 rootfs `/lib/modules/7.4.0` 并 depmod 后，udev/`ip link` 自动加载正常。
+- **rootfs 模块**：历史阶段曾把 `BACKLIGHT_CLASS_DEVICE/FB_TFT/FB_TFT_ILI9341` 改回 `=m` 验证 udev 自动加载；2026-12-25 为排查启动循环/在屏幕看日志，最终改回 `=y` 内置发布，`BRIDGE` 保持 `=m`。`modules-7.4.0.tar.gz` 安装到 rootfs `/lib/modules/7.4.0` 并 depmod，udev/`ip link` 等模块加载正常。
+- **merged-usr 坑（白屏重启循环真凶）**：backup rootfs 的 `/lib -> usr/lib` 符号链接曾被解压内核 deb 时的 `lib/...` 目录项替换成普通目录，`/lib/ld-linux-aarch64.so.1` 消失，initrd `exec /sbin/init` 返回 ENOENT → sleep 10 自动重启、白屏无 USB。修复后 `/lib` 恢复 symlink（`modules`/`firmware` 合并进 `usr/lib`），`dpkg --root=... --verify unihiker-kernel-7.4.0` 退出码 0。
 - **regulatory.db**：Debian 签名不被 mainline 内核 keyring 信任，切到 `/lib/firmware/regulatory.db-upstream` 后不再报 malformed。
-- **pinpong_linux_module**：仅存在于 rootfs Python 包的预编译 6.1 `.ko`，无源码；mainline 无法加载，不影响其他硬件。
+- **pinpong_linux_module**：最初只有 vendor 预编译 6.1 `.ko`；已反编译重建源码并适配 7.4，作为 `pinpong-module/` submodule 随内核构建，安装到 `/lib/modules/7.4.0/updates/pinpong_linux_module.ko`；`anaysis.py` 按 `uname -r` 从内核模块路径加载，旧 4.4/6.1 模块已删除。
 
 ## 10. 尾项修复与 MAC 说明
 

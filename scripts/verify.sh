@@ -37,8 +37,9 @@ grep -q '^CONFIG_USB_CONFIGFS_ACM=y$' "$OUT/config-$KREL"
 grep -q '^CONFIG_PSTORE_RAM=y$' "$OUT/config-$KREL"
 grep -q '^CONFIG_DW_WATCHDOG=y$' "$OUT/config-$KREL"
 grep -q '^CONFIG_SPI_ROCKCHIP=y$' "$OUT/config-$KREL"
-grep -q '^CONFIG_FB_TFT=m$' "$OUT/config-$KREL"
-grep -q '^CONFIG_FB_TFT_ILI9341=m$' "$OUT/config-$KREL"
+grep -q '^CONFIG_BACKLIGHT_CLASS_DEVICE=y$' "$OUT/config-$KREL"
+grep -q '^CONFIG_FB_TFT=y$' "$OUT/config-$KREL"
+grep -q '^CONFIG_FB_TFT_ILI9341=y$' "$OUT/config-$KREL"
 grep -q '^CONFIG_BRIDGE=m$' "$OUT/config-$KREL"
 grep -q '^CONFIG_GPIO_SYSFS=y$' "$OUT/config-$KREL"
 grep -q '^CONFIG_RTW88_8723DS=m$' "$OUT/config-$KREL"
@@ -59,12 +60,12 @@ grep -q "^initrdsize=$INITRD_SIZE_HEX$" "$OUT/uEnv.txt"
 grep -q '^overlays=rk3308-m10-mainline$' "$OUT/uEnv.txt"
 grep -q '^kernelversion=7.4.0$' "$OUT/uEnv.txt"
 ! grep -q '@INITRDSIZE@' "$OUT/uEnv.txt"
-grep -q 'panic=5' "$OUT/boot.cmd"
+grep -q 'panic=0' "$OUT/boot.cmd"
 grep -q 'setenv fdt_addr_r "0x05000000"' "$OUT/boot.cmd"
 grep -q 'setenv load_addr "0x06000000"' "$OUT/boot.cmd"
 
 TAR_LIST="$(tar tzf "$OUT/modules-$KREL.tar.gz")"
-for mod in fb_ili9341.ko fbtft.ko bridge.ko backlight.ko ns2009.ko rtw88_8723ds.ko rtw88_8723d.ko rtw88_sdio.ko rtw88_core.ko hci_uart.ko btrtl.ko pinpong_linux_module.ko; do
+for mod in bridge.ko ns2009.ko rtw88_8723ds.ko rtw88_8723d.ko rtw88_sdio.ko rtw88_core.ko hci_uart.ko btrtl.ko pinpong_linux_module.ko; do
     printf '%s\n' "$TAR_LIST" | grep "/$mod$" >/dev/null
 done
 
@@ -101,10 +102,11 @@ cmp -s "$OUT/rk3308-m10-mainline.dtbo" \
 cmp -s "$OUT/rk3308bs-unihikerM10.dtb" \
     "$BSTAGE/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb"
 
-for mod in fb_ili9341.ko fbtft.ko bridge.ko backlight.ko ns2009.ko rtw88_8723ds.ko hci_uart.ko btrtl.ko pinpong_linux_module.ko; do
+for mod in bridge.ko ns2009.ko rtw88_8723ds.ko hci_uart.ko btrtl.ko pinpong_linux_module.ko; do
     find "$PROOT/lib/modules/$KREL" -name "$mod" | grep -q .
 done
-grep -q 'kernel/drivers/staging/fbtft/fb_ili9341.ko' "$PROOT/lib/modules/$KREL/modules.dep"
+grep -q 'drivers/staging/fbtft/fb_ili9341' "$PROOT/lib/modules/$KREL/modules.builtin"
+grep -q 'drivers/staging/fbtft/fbtft' "$PROOT/lib/modules/$KREL/modules.builtin"
 grep -q 'kernel/drivers/input/touchscreen/ns2009.ko' "$PROOT/lib/modules/$KREL/modules.dep"
 grep -q 'kernel/drivers/net/wireless/realtek/rtw88/rtw88_8723ds.ko' "$PROOT/lib/modules/$KREL/modules.dep"
 grep -q 'kernel/drivers/bluetooth/hci_uart.ko' "$PROOT/lib/modules/$KREL/modules.dep"

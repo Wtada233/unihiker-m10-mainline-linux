@@ -10,7 +10,15 @@
 #include <errno.h>
 
 static void say(const char *s) {
-    int fd = open("/dev/console", O_WRONLY);
+    char kbuf[300];
+    int fd;
+    /* Kernel log goes to every console, including fbcon on tty1. */
+    snprintf(kbuf, sizeof(kbuf), "<3>%s", s);
+    fd = open("/dev/kmsg", O_WRONLY);
+    if (fd >= 0) { write(fd, kbuf, strlen(kbuf)); close(fd); }
+    fd = open("/dev/console", O_WRONLY);
+    if (fd >= 0) { write(fd, s, strlen(s)); close(fd); }
+    fd = open("/dev/tty1", O_WRONLY);
     if (fd >= 0) { write(fd, s, strlen(s)); close(fd); }
 }
 
@@ -27,7 +35,7 @@ int main(void) {
             char b[256];
             snprintf(b, sizeof(b), "mainline init: mount root failed: %s\n", strerror(errno));
             say(b);
-            sleep(10);
+            sleep(30);
             reboot(RB_AUTOBOOT);
             for (;;) sleep(1);
         }
@@ -37,13 +45,13 @@ int main(void) {
     mount("/dev", "/newroot/dev", NULL, MS_MOVE, NULL);
     if (chroot("/newroot") < 0) {
         say("mainline init: chroot failed\n");
-        sleep(10); reboot(RB_AUTOBOOT); for (;;) sleep(1);
+        sleep(30); reboot(RB_AUTOBOOT); for (;;) sleep(1);
     }
     chdir("/");
     char *argv[] = { "/sbin/init", NULL };
     execv("/sbin/init", argv);
     say("mainline init: exec /sbin/init failed\n");
-    sleep(10);
+    sleep(30);
     reboot(RB_AUTOBOOT);
     for (;;) sleep(1);
 }

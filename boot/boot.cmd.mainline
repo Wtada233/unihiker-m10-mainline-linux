@@ -1,5 +1,5 @@
 # Mainline kernel test boot script for UNIHIKER M10
-# Based on the factory boot.cmd, with panic=5 for debugging.
+# Based on the factory boot.cmd; panic=0 so panics stay on the built-in LCD console.
 # earlycon=uart8250,mmio32,0xff0a0000,1500000n8 can be added via extraargs only if UART0 clock is already on.
 # Optional extra kernel arguments can be supplied in /boot/uEnv.txt as extraargs=...
 
@@ -26,8 +26,8 @@ fi
 setenv load_addr "0x06000000"
 setenv fdt_addr_r "0x05000000"
 
-echo "initrd=${initrdimg} root=/dev/mmcblk${devnum}p5 rootwait rw console=tty1 console=${console} panic=5 loglevel=${verbosity} ${extraargs}"
-setenv bootargs "initrd=${initrdimg} root=/dev/mmcblk${devnum}p5 rootwait rw rootfstype=${rootfstype} console=tty1 console=${console} panic=5 consoleblank=0 loglevel=${verbosity} ${extraargs}"
+echo "initrd=${initrdimg} root=/dev/mmcblk${devnum}p5 rootwait rw console=tty1 console=${console} panic=0 loglevel=${verbosity} ${extraargs}"
+setenv bootargs "initrd=${initrdimg} root=/dev/mmcblk${devnum}p5 rootwait rw rootfstype=${rootfstype} console=tty1 console=${console} panic=0 consoleblank=0 loglevel=${verbosity} ${extraargs}"
 
 if test -n "${initrdimg}"; then
 	fatload ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} ${prefix}${initrdimg}
