@@ -1,0 +1,135 @@
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index 7cc3d615d..73ff298fb 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -3,6 +3,7 @@
+ # Makefile for misc devices that really don't fit anywhere else.
+ #
+ 
++obj-y				+= rk3308-gpio-init.o
+ obj-$(CONFIG_IBMVMC)		+= ibmvmc.o
+ obj-$(CONFIG_AD525X_DPOT)	+= ad525x_dpot.o
+ obj-$(CONFIG_AD525X_DPOT_I2C)	+= ad525x_dpot-i2c.o
+diff --git a/drivers/misc/rk3308-gpio-init.c b/drivers/misc/rk3308-gpio-init.c
+new file mode 100644
+index 000000000..beed6abb0
+--- /dev/null
++++ b/drivers/misc/rk3308-gpio-init.c
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Early GPIO initialization for RK3308
++ * Sets a GPIO high during kernel boot, keeps it high, and exposes a sysfs
++ * "enable" control (vendor UNIHIKER M10 uses this for vcc-3v3-out / GPIO20).
++ */
++
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/gpio/consumer.h>
++#include <linux/of.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/sysfs.h>
++
++struct rk3308_gpio_init_data {
++	struct gpio_desc *gpio;
++	int gpio_num;
++	struct device *dev;
++};
++
++static ssize_t enable_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct rk3308_gpio_init_data *data = dev_get_drvdata(dev);
++
++	if (!data || !data->gpio)
++		return -ENODEV;
++
++	return sysfs_emit(buf, "%d\n", gpiod_get_value(data->gpio));
++}
++
++static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct rk3308_gpio_init_data *data = dev_get_drvdata(dev);
++	int val, ret;
++
++	if (!data || !data->gpio)
++		return -ENODEV;
++
++	ret = kstrtoint(buf, 10, &val);
++	if (ret)
++		return ret;
++	if (val < 0 || val > 1)
++		return -EINVAL;
++
++	gpiod_set_value(data->gpio, val);
++	dev_info(dev, "GPIO %d set to %s\n", data->gpio_num, val ? "high" : "low");
++
++	return count;
++}
++
++static DEVICE_ATTR_RW(enable);
++
++static struct attribute *rk3308_gpio_init_attrs[] = {
++	&dev_attr_enable.attr,
++	NULL,
++};
++
++static const struct attribute_group rk3308_gpio_init_attr_group = {
++	.attrs = rk3308_gpio_init_attrs,
++};
++
++static int rk3308_gpio_init_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct rk3308_gpio_init_data *data;
++
++	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++
++	data->dev = dev;
++	data->gpio = devm_gpiod_get_optional(dev, "enable", GPIOD_OUT_HIGH);
++	if (IS_ERR(data->gpio))
++		return dev_err_probe(dev, PTR_ERR(data->gpio),
++				     "Failed to get enable GPIO\n");
++	if (!data->gpio) {
++		dev_warn(dev, "No enable GPIO specified\n");
++		return 0;
++	}
++
++	data->gpio_num = desc_to_gpio(data->gpio);
++	dev_info(dev, "GPIO %d set to high level during boot\n", data->gpio_num);
++
++	gpiod_set_value(data->gpio, 1);
++	mdelay(10);
++
++	platform_set_drvdata(pdev, data);
++
++	return devm_device_add_group(dev, &rk3308_gpio_init_attr_group);
++}
++
++static const struct of_device_id rk3308_gpio_init_of_match[] = {
++	{ .compatible = "rockchip,rk3308-gpio-init" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rk3308_gpio_init_of_match);
++
++static struct platform_driver rk3308_gpio_init_driver = {
++	.driver = {
++		.name = "rk3308-gpio-init",
++		.of_match_table = rk3308_gpio_init_of_match,
++	},
++	.probe = rk3308_gpio_init_probe,
++};
++
++static int __init rk3308_gpio_init_init(void)
++{
++	return platform_driver_register(&rk3308_gpio_init_driver);
++}
++subsys_initcall(rk3308_gpio_init_init);
++
++MODULE_AUTHOR("RK3308 GPIO Init");
++MODULE_DESCRIPTION("Early GPIO initialization for RK3308 with sysfs control");
++MODULE_LICENSE("GPL v2");

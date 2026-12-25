@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+KREL="@KREL@"
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -f "/boot/vmlinuz-$KREL" "/boot/initrd.img-$KREL"
+    rm -f "/boot/dtbs/$KREL/rockchip/overlay/rk3308-m10-mainline.dtbo" \
+          "/boot/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb"
+    rmdir -p "/boot/dtbs/$KREL/rockchip/overlay" 2>/dev/null || true
+    rm -f /boot/boot.cmd /boot/boot.scr /boot/uEnv.txt
+    sync 2>/dev/null || true
+fi
+exit 0

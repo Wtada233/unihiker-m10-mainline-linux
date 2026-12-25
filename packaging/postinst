@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+KREL="@KREL@"
+SRC="/usr/lib/unihiker-kernel/$KREL/boot"
+DST="/boot"
+
+if [ -d "$SRC" ] && [ -d "$DST" ]; then
+    mkdir -p "$DST/dtbs/$KREL/rockchip/overlay"
+    cp -f "$SRC/vmlinuz-$KREL" "$DST/vmlinuz-$KREL"
+    cp -f "$SRC/initrd.img-$KREL" "$DST/initrd.img-$KREL"
+    cp -f "$SRC/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb" \
+        "$DST/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb"
+    cp -f "$SRC/dtbs/$KREL/rockchip/overlay/rk3308-m10-mainline.dtbo" \
+        "$DST/dtbs/$KREL/rockchip/overlay/rk3308-m10-mainline.dtbo"
+    cp -f "$SRC/boot.cmd" "$DST/boot.cmd"
+    cp -f "$SRC/boot.scr" "$DST/boot.scr"
+    cp -f "$SRC/uEnv.txt" "$DST/uEnv.txt"
+    sync
+fi
+exit 0

@@ -1,0 +1,89 @@
+# UNIHIKER M10 mainline 7.4 内核构建工作流
+
+用 mainline Linux v7.4（commit `87b69755cfd30f028f8f8822a7f1ea88036f7d88`）为 RK3308BS / UNIHIKER M10 V1.6 构建内核并打成 Debian 包 `unihiker-kernel-7.4.0`，板子上直接 `dpkg -i` / `apt-mark hold` 管理，不再手动 scp `/boot` 和 `/lib/modules` 文件。
+
+当前板子状态（已实测）：
+
+- 系统只保留 mainline `7.4.0`：原 vendor `unihiker-kernel-6.1.118` 已 purge，`/boot` 只剩 7.4 的启动文件和 dtb/overlay，`/lib/modules` 只有 `7.4.0`；`apt-mark showhold` 只有 `unihiker-kernel-7.4.0`。
+- `/etc/rk3308bs` 已删除；vendor `usb-rndis-ether.sh` 的 USB MAC 持久化路径改为 `/data/usb-ether-mac.conf`（backup rootfs 也已同步脚本并删除 `/etc/rk3308bs`）。
+- **内核已精简为 UNIHIKER/RK3308 专用配置**：配置以 vendor 的 `unihikerM10_linux_defconfig` 为底，用 mainline 7.4 的 Kconfig 工具解析依赖后，再用 `savedefconfig` 导出 `configs/unihikerM10_mainline_defconfig`（315 行）；构建脚本用 `make unihikerM10_mainline_defconfig`，不再手工改 `.config`。
+  - `CONFIG_ARCH_TEGRA` 等其它 ARM64 平台全部关闭；构建日志里只有空目录归档 `AR drivers/*/tegra/built-in.a`，没有 Tegra 代码编译。
+  - Image 从 51M 降到 **15M**，deb 从 38M 降到 **7.2M**，内核模块从 ~1600 个降到 **40 个**（含随内核包构建并安装到 `/lib/modules/7.4.0/updates/` 的 pinpong 模块）。
+
+硬件支持（全部实测正常，`systemctl --failed` 为空）：
+
+- eMMC `mmcblk1` p1–p5、ext4 rootfs、USB DWC2 gadget、RNDIS/ECM/br0 `10.1.2.3` + SSH
+- SPI ILI9341 LCD（fbtft/fb_ili9341，`/dev/fb0`）+ Xorg fbdev + PyboardGUI（`NRestarts=0`）
+- 触摸 `ns2009`（`/dev/input/touchscreen`）、gpio-keys、LEDs、watchdog、ramoops/pstore
+- WiFi RTL8723DS（`rtw88_8723ds`，`wlan0` 可扫描；efuse 无 MAC，按板持久化 `/data/wifimac.txt` 后由 udev 设置）
+- 蓝牙 RTL8723DS（`hci_uart`+`btrtl` serdev H5，`hci0` UP RUNNING，BD `00:E0:4C:23:99:87`）
+- 音频 RK3308 codec + `rk3308-i2s-tdm` + simple-audio-card（`/proc/asound/cards` 有 `rockchip,rk3308-acodec`）
+- 扩展板 3.3V：移植 `rk3308-gpio-init`，GPIO20 内核启动拉高（`/sys/devices/platform/vcc-3v3-out-init/enable` = 1），rc.local 的 GPIO20 hack 保持注释
+- pinpong GD32 扩展驱动：由 `pinpong-module/` submodule 从 vendor 6.1 模块反编译重建并适配 7.4，构建时自动编成 `/lib/modules/7.4.0/updates/pinpong_linux_module.ko`；`pinpong/base/gd32/anaysis.py` 直接从内核模块路径加载（旧的 Python 目录内 `4_4/6_1` 模块已删除）
+
+## 内容
+
+- `configs/unihikerM10_mainline_defconfig`：由 vendor defconfig + mainline Kconfig 工具生成的 RK3308-only defconfig
+- `assets/rk3308bs-unihikerM10.dtb`：原始 V1.6 vendor DTB（md5 `81b48225efe078e60bfa5bc43bdf7c71`，不改）
+- `overlays/rk3308-m10-mainline.dts`：mainline glue（uart4 bluetooth serdev / acodec / simple-audio-card / vccio_sd fixed）
+- `assets/rootfs/`：包内 rootfs 集成文件（`/usr/local/sbin/set-unihiker-wifi-mac.sh`、`/etc/udev/rules.d/70-unihiker-wifi-mac.rules`、`/etc/modules-load.d/unihiker-mainline.conf`）
+- `assets/firmware/`：`rtw88/rtw8723d_fw.bin`、`rtl_bt/rtl8723ds_fw.bin`、`rtl_bt/rtl8723ds_config.bin`
+- `packaging/postinst` / `packaging/postrm`：把包内 `/usr/lib/unihiker-kernel/7.4.0/boot/` 的启动文件复制到 vfat `/boot`（避免 dpkg 在 vfat 上做 symlink 备份失败），卸载时清理
+- `patches/`：
+  - `0001-gpiolib-use-0-based-GPIO-DYNAMIC_BASE.patch`
+  - `0002-misc-add-rk3308-gpio-init-driver.patch`
+  - `0003-input-add-ns2009-touchscreen-driver.patch`
+  - `0004-ASoC-rk3308-codec-vendor-clock-and-reset-names.patch`
+  - `0005-8250_dw-rk3308-clock-and-no-dma.patch`
+  - `0006-pinctrl-rockchip-tolerate-unsupported-drive-strength.patch`
+- `boot/boot.cmd.mainline`、`boot/uEnv.txt.mainline`（`@INITRDSIZE@` 由构建时替换）、`boot/initramfs-init.c`、`boot/initramfs-debug-init.c`
+- `scripts/fetch-sources.sh`、`scripts/build-in-container.sh`、`scripts/verify.sh`
+- `DEBUGGING.md`：调试记录、UNIHIKER 6.1 内核魔改清单
+- `pinpong-module/`：反编译重建的 pinpong 驱动源码 submodule（`https://github.com/Wtada233/unihiker-m10-pinpong-module`）
+
+## 构建
+
+```sh
+./build.sh
+# 或 make build
+```
+
+容器内流程：拉取 pinned mainline 源码并应用 `patches/*.patch` → `make unihikerM10_mainline_defconfig` + `olddefconfig` → 编译 `Image` + modules → 编译 `pinpong-module` submodule 并安装到 `/lib/modules/7.4.0/updates/` → 编译静芯 initramfs（normal + debug）→ 生成 boot.cmd/boot.scr/uEnv.txt/overlay → 组装 `/usr/lib/unihiker-kernel/7.4.0/boot/`、`/lib/modules/7.4.0`、firmware、udev/模块配置 → 用 **gzip** 打包 deb（板子 512M 内存，xz/zstd 高压缩比解压会把 dpkg-deb OOM kill）→ `verify.sh` 校验包内容/哈希/模块。
+
+## 板子安装与升级
+
+```sh
+scp out/unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb root@10.1.2.3:/tmp/
+ssh root@10.1.2.3
+dpkg -i /tmp/unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb
+apt-mark hold unihiker-kernel-7.4.0
+```
+
+包内容：
+
+- `/usr/lib/unihiker-kernel/7.4.0/boot/`：vmlinuz-7.4.0、initrd.img-7.4.0、dtbs/7.4.0/rockchip/...、boot.cmd、boot.scr、uEnv.txt（postinst 拷贝到 `/boot`）
+- `/lib/modules/7.4.0/**` + `modules.dep` 等
+- `/lib/modules/7.4.0/updates/pinpong_linux_module.ko`（pinpong GD32 扩展驱动，vermagic 7.4.0）
+- `/lib/firmware/rtw88/rtw8723d_fw.bin`、`/lib/firmware/rtl_bt/rtl8723ds_{fw,config}.bin`
+- `/usr/local/sbin/set-unihiker-wifi-mac.sh`、`/etc/udev/rules.d/70-unihiker-wifi-mac.rules`
+- `/etc/modules-load.d/unihiker-mainline.conf`（`hci_uart`）
+- 重新执行 `dpkg -i` 已验证可在 vfat `/boot` 上安全升级；`dpkg -i` 后 `apt-mark showhold` 会被清掉，**升级后需要重新 `apt-mark hold unihiker-kernel-7.4.0`**。
+
+## 产物（`out/`）
+
+- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `d36fd231ecceb020ff5060013781155e2972ffded25a3732c4da04459eb7834d`
+- `Image-7.4.0`：15M，sha256 `3e56d6956d4e6a17fce2b2b09047b450ba7c8dadfa86446ab0246aec2f2f3ced`
+- `config-7.4.0`：sha256 `11f86d0b2f7d44e78ceac2fbc7fbec6716d66b9c5ceab7013bb01f1d68895fba`
+- `initrd.img-7.4.0`：sha256 `9311494edbc982fba5d944387518a9c72894d5506dcd6b6278f3e222a289d555`
+- `modules-7.4.0.tar.gz`：1.3M，sha256 `c1e6d66f228f9c07786162f5a7822c30d1c0ad4fea7acf3a9a5e976e69581d8e`
+- `pinpong_linux_module.ko`：sha256 `793a0ad6a0cb2f183fb4db0730b2052828fac67a22f39ed2b63e30a462d7b845`
+- `rk3308-m10-mainline.dtbo`：sha256 `4cccd7c03922302f6b4ae9f21015049117f58cd98adba5a70c858251093842ad`
+- `boot.scr`、`boot.cmd`、`uEnv.txt`、`rk3308bs-unihikerM10.dtb`、`initrd-debug.img`、`vmlinux-7.4.0`、`System.map-7.4.0`、`SHA256SUMS`
+
+## 已知小提示
+
+- `rtw88` probe 时 efuse 无有效 MAC，会先打印一条 `failed to get valid MAC address, using random`，随后 udev 规则按 `/data/wifimac.txt` 设置每板持久 MAC（当前板 `00:e0:4c:7e:5a:ac`，与 vendor 6.1 一致）
+- `bluetoothd` 的 SAP 警告是 Debian 默认权限问题；`drm-logo@0` 空保留内存提示来自 vendor DTB，均无影响
+- pinpong 模块已从 vendor 预编译 6.1 模块反编译重建并适配 7.4，随内核包安装到 `/lib/modules/7.4.0/updates/pinpong_linux_module.ko`；板子和备份 rootfs 的 `/usr/local/.../pinpong/base/gd32/` 下不再保留 `pinpong_linux_module_4_4.ko`、`pinpong_linux_module_6_1.ko` 等旧模块，`anaysis.py` 直接加载内核模块路径。
+- 备份 rootfs（`backup/rsync-trixie-20261219-195800/rootfs` 与 `boot/` 快照）均已同步到 `7.4.0` 内核和新的内核包内容。
+- 精简配置未启用 `autofs4`，systemd 启动时会留一条 `Failed to find module 'autofs4'`，无功能影响

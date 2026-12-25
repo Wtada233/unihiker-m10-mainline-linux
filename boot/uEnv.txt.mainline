@@ -1,0 +1,10 @@
+verbosity=7
+fdtfile=rockchip/rk3308bs-unihikerM10.dtb
+console=ttyS0,1500000n8
+overlays=rk3308-m10-mainline
+rootfstype=ext4
+initrdsize=@INITRDSIZE@
+kernelversion=7.4.0
+initrdimg=initrd.img-7.4.0
+kernelimg=vmlinuz-7.4.0
+extraargs=

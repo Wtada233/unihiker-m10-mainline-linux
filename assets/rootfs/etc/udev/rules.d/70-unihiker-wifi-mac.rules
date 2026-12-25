@@ -1,0 +1,1 @@
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="wlan0", RUN+="/usr/local/sbin/set-unihiker-wifi-mac.sh wlan0"

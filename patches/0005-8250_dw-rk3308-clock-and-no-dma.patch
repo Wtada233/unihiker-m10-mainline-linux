@@ -1,0 +1,73 @@
+diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
+index a5e893e45..d05897090 100644
+--- a/drivers/tty/serial/8250/8250_dw.c
++++ b/drivers/tty/serial/8250/8250_dw.c
+@@ -482,17 +482,49 @@ dw8250_do_pm(struct uart_port *port, unsigned int state, unsigned int old)
+ static void dw8250_set_termios(struct uart_port *p, struct ktermios *termios,
+ 			       const struct ktermios *old)
+ {
+-	unsigned long newrate = tty_termios_baud_rate(termios) * 16;
+ 	struct dw8250_data *d = to_dw8250_data(p->private_data);
+ 	long rate;
+ 	int ret;
+ 
+ 	clk_disable_unprepare(d->clk);
+-	rate = clk_round_rate(d->clk, newrate);
+-	if (rate > 0) {
+-		ret = clk_set_rate(d->clk, newrate);
++	if (d->clk && of_device_is_compatible(p->dev->of_node, "rockchip,rk3308-uart")) {
++		/* Vendor Rockchip algorithm: keep the UART clock high enough
++		 * (24 MHz for <= 115200 baud) and let the 8250 integer divisor
++		 * derive the baud rate.  Programming baud*16 via the fractional
++		 * divider yields an unusable clock on RK3308.
++		 */
++		unsigned int baud = tty_termios_baud_rate(termios);
++		unsigned int rate_temp, diff;
++
++		if (baud <= 115200)
++			rate = 24000000;
++		else if (baud == 230400 || baud == 1152000)
++			rate = baud * 16 * 2;
++		else
++			rate = baud * 16;
++
++		ret = clk_set_rate(d->clk, rate);
++		rate_temp = clk_get_rate(d->clk);
++		diff = rate * 20 / 1000;
++		if ((rate_temp < rate) && ((rate - rate_temp) > diff)) {
++			ret = clk_set_rate(d->clk, rate + diff);
++			rate_temp = clk_get_rate(d->clk);
++			if (((rate_temp < rate) && ((rate - rate_temp) > diff)) ||
++			    ((rate < rate_temp) && ((rate_temp - rate) > diff)))
++				dev_info(p->dev, "set rate:%ld, but get rate:%u\n",
++					 rate, rate_temp);
++		}
+ 		if (!ret)
+ 			p->uartclk = rate;
++	} else {
++		unsigned long newrate = tty_termios_baud_rate(termios) * 16;
++
++		rate = clk_round_rate(d->clk, newrate);
++		if (rate > 0) {
++			ret = clk_set_rate(d->clk, newrate);
++			if (!ret)
++				p->uartclk = rate;
++		}
+ 	}
+ 	clk_prepare_enable(d->clk);
+ 
+@@ -768,8 +800,12 @@ static int dw8250_probe(struct platform_device *pdev)
+ 	if (!data->skip_autocfg)
+ 		dw8250_setup_port(p);
+ 
+-	/* If we have a valid fifosize, try hooking up DMA */
+-	if (p->fifosize) {
++	/* If we have a valid fifosize, try hooking up DMA.
++	 * Mainline 8250 DMA on the RK3308 PL330 leaves the TX/RX queues stuck
++	 * (the peripheral never emits bytes); use interrupt/PIO mode instead.
++	 */
++	if (p->fifosize &&
++	    !of_device_is_compatible(dev->of_node, "rockchip,rk3308-uart")) {
+ 		data->data.dma.rxconf.src_maxburst = p->fifosize / 4;
+ 		data->data.dma.txconf.dst_maxburst = p->fifosize / 4;
+ 		up->dma = &data->data.dma;

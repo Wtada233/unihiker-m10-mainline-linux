@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-2.0
+// Mainline driver glue for UNIHIKER M10 V1.6 vendor DTB.
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&uart4>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&uart4_xfer &uart4_cts &uart4_rts>;
+			uart-has-rtscts;
+			bluetooth {
+				compatible = "realtek,rtl8723ds-bt";
+				enable-gpios = <&gpio4 11 0>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&acodec>;
+		__overlay__ {
+			#sound-dai-cells = <0>;
+		};
+	};
+
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "rockchip,rk3308-acodec";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,cpu {
+					sound-dai = <&i2s_8ch_2>;
+				};
+				simple-audio-card,codec {
+					sound-dai = <&acodec>;
+				};
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&vccio_sd>;
+		__overlay__ {
+			/* Vendor regulator-gpio node has no GPIOs; mainline
+			 * gpio-regulator rejects it with -ENOMEM.  SD is unused
+			 * on M10, use a plain 3.3V fixed regulator instead. */
+			compatible = "regulator-fixed";
+			regulator-min-microvolt = <0x325aa0>;
+			regulator-max-microvolt = <0x325aa0>;
+		};
+	};
+};

@@ -1,0 +1,39 @@
+diff --git a/drivers/pinctrl/pinctrl-rockchip.c b/drivers/pinctrl/pinctrl-rockchip.c
+index 087092e76..d03dd88fd 100644
+--- a/drivers/pinctrl/pinctrl-rockchip.c
++++ b/drivers/pinctrl/pinctrl-rockchip.c
+@@ -3575,8 +3575,32 @@ static int rockchip_set_drive_perpin(struct rockchip_pin_bank *bank,
+ 	}
+ 
+ 	if (ret < 0) {
+-		dev_err(dev, "unsupported driver strength %d\n", strength);
+-		return ret;
++		/* UNIHIKER vendor DTB uses 6 mA configurations where the
++		 * mainline RK3308 table only has 2/4/8/12 mA; pick the closest
++		 * supported value instead of rejecting the whole pin group.
++		 */
++		int best = -1, best_diff = INT_MAX;
++
++		for (i = 0; i < ARRAY_SIZE(rockchip_perpin_drv_list[drv_type]); i++) {
++			int val = rockchip_perpin_drv_list[drv_type][i];
++			int diff;
++
++			if (val <= 0)
++				break;
++			diff = abs(val - strength);
++			if (diff < best_diff) {
++				best_diff = diff;
++				best = i;
++			}
++		}
++		if (best >= 0) {
++			dev_dbg(dev, "driver strength %d unsupported, using %d mA\n",
++				strength, rockchip_perpin_drv_list[drv_type][best]);
++			ret = best;
++		} else {
++			dev_err(dev, "unsupported driver strength %d\n", strength);
++			return ret;
++		}
+ 	}
+ 
+ 	switch (drv_type) {

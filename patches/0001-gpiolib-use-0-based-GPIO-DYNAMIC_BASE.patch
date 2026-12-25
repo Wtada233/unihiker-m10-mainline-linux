@@ -1,0 +1,13 @@
+diff --git a/drivers/gpio/gpiolib.c b/drivers/gpio/gpiolib.c
+index cf2181612..b774a4254 100644
+--- a/drivers/gpio/gpiolib.c
++++ b/drivers/gpio/gpiolib.c
+@@ -82,7 +82,7 @@ static const struct bus_type gpio_bus_type = {
+  * However, some legacy drivers still perform fixed allocation.
+  * Until they are all fixed, leave 0-512 space for them.
+  */
+-#define GPIO_DYNAMIC_BASE	512
++#define GPIO_DYNAMIC_BASE	0
+ /*
+  * Define the maximum of the possible GPIO in the global numberspace.
+  * While the GPIO base and numbers are positive, we limit it with signed

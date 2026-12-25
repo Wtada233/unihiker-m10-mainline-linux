@@ -1,0 +1,41 @@
+diff --git a/sound/soc/codecs/rk3308_codec.c b/sound/soc/codecs/rk3308_codec.c
+index 9cb327f51..f786c53ec 100644
+--- a/sound/soc/codecs/rk3308_codec.c
++++ b/sound/soc/codecs/rk3308_codec.c
+@@ -49,7 +49,6 @@ struct rk3308_codec_priv {
+ };
+ 
+ static struct clk_bulk_data rk3308_codec_clocks[] = {
+-	{ .id = "hclk" },
+ 	{ .id = "mclk_rx" },
+ 	{ .id = "mclk_tx" },
+ };
+@@ -1025,6 +1024,28 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
+ 	rk3308->reset = devm_reset_control_get_optional_exclusive(dev, "codec");
+ 	if (IS_ERR(rk3308->reset))
+ 		return dev_err_probe(dev, PTR_ERR(rk3308->reset), "Failed to get reset control\n");
++	if (!rk3308->reset) {
++		/* UNIHIKER vendor DTB names this reset "acodec-reset" */
++		rk3308->reset = devm_reset_control_get_optional_exclusive(dev, "acodec-reset");
++		if (IS_ERR(rk3308->reset))
++			return dev_err_probe(dev, PTR_ERR(rk3308->reset),
++					     "Failed to get reset control\n");
++	}
++
++	/* Mainline calls this clock "hclk"; UNIHIKER vendor DTB uses "acodec" */
++	rk3308->hclk = devm_clk_get(dev, "hclk");
++	if (IS_ERR(rk3308->hclk)) {
++		if (PTR_ERR(rk3308->hclk) != -ENOENT)
++			return dev_err_probe(dev, PTR_ERR(rk3308->hclk),
++					     "Failed to get hclk\n");
++		rk3308->hclk = devm_clk_get(dev, "acodec");
++		if (IS_ERR(rk3308->hclk))
++			return dev_err_probe(dev, PTR_ERR(rk3308->hclk),
++					     "Failed to get acodec clock\n");
++	}
++	err = clk_prepare_enable(rk3308->hclk);
++	if (err)
++		return dev_err_probe(dev, err, "Failed to enable hclk\n");
+ 
+ 	err = devm_clk_bulk_get(dev, ARRAY_SIZE(rk3308_codec_clocks), rk3308_codec_clocks);
+ 	if (err)
