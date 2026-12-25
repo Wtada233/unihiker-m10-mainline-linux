@@ -1,0 +1,3 @@
+[submodule "pinpong-module"]
+	path = pinpong-module
+	url = ../pinpong-module
