@@ -1,0 +1,214 @@
+diff --git a/drivers/thermal/rockchip_thermal.c b/drivers/thermal/rockchip_thermal.c
+index 5e3270396..2367fc93a 100644
+--- a/drivers/thermal/rockchip_thermal.c
++++ b/drivers/thermal/rockchip_thermal.c
+@@ -64,6 +64,9 @@ struct chip_tsadc_table {
+ 	unsigned int length;
+ 	u32 data_mask;
+ 	enum adc_sort_mode mode;
++	/* Linear conversion parameters used instead of id table when k_num != 0 */
++	int k_num;
++	int b_num;
+ };
+ 
+ /**
+@@ -90,6 +93,9 @@ struct rockchip_tsadc_chip {
+ 	int chn_offset;
+ 	int chn_num;
+ 
++	/* The sensor electrical characteristics */
++	int conversion_time;
++
+ 	/* Used to convert trim code to trim temp */
+ 	int trim_slope;
+ 
+@@ -117,6 +123,7 @@ struct rockchip_tsadc_chip {
+ 	void (*set_tshut_mode)(int chn, void __iomem *reg, enum tshut_mode m);
+ 	int (*get_trim_code)(const struct chip_tsadc_table *table,
+ 			     int code, int trim_base, int trim_base_frac);
++	int (*set_clk_rate)(struct platform_device *pdev);
+ 
+ 	/* Per-table methods */
+ 	struct chip_tsadc_table table;
+@@ -275,6 +282,7 @@ struct rockchip_thermal_data {
+ #define GRF_CON_TSADC_CH_INV			(0x10001 << 1)
+ 
+ 
++#define RK_MIN_TEMP				(-60000)
+ #define RK_MAX_TEMP				(180000)
+ 
+ /**
+@@ -582,6 +590,10 @@ static u32 rk_tsadcv2_temp_to_code(const struct chip_tsadc_table *table,
+ 	unsigned int denom;
+ 	u32 error = table->data_mask;
+ 
++	if (table->k_num)
++		return DIV_ROUND_UP(temp / 100 * table->k_num, 10000) +
++		       table->b_num;
++
+ 	low = 0;
+ 	high = (table->length - 1) - 1; /* ignore the last check for table */
+ 	mid = (high + low) / 2;
+@@ -635,6 +647,14 @@ static int rk_tsadcv2_code_to_temp(const struct chip_tsadc_table *table,
+ 	unsigned int num;
+ 	unsigned long denom;
+ 
++	if (table->k_num) {
++		*temp = (((int)code - table->b_num) * 10000 /
++			 table->k_num) * 100;
++		if (*temp < RK_MIN_TEMP || *temp > RK_MAX_TEMP)
++			return -EAGAIN;
++		return 0;
++	}
++
+ 	WARN_ON(table->length < 2);
+ 
+ 	switch (table->mode) {
+@@ -1098,6 +1118,30 @@ static int rk_tsadcv2_get_trim_code(const struct chip_tsadc_table *table,
+ 	return code - base_code;
+ }
+ 
++static int rk_tsadcv1_set_clk_rate(struct platform_device *pdev)
++{
++	struct clk *clk;
++	int error;
++
++	clk = devm_clk_get(&pdev->dev, "tsadc");
++	if (IS_ERR(clk)) {
++		error = PTR_ERR(clk);
++		dev_err(&pdev->dev, "failed to get tsadc clock\n");
++		return error;
++	}
++
++	error = clk_set_rate(clk, 4000000);
++	if (error < 0) {
++		devm_clk_put(&pdev->dev, clk);
++		dev_err(&pdev->dev,
++			"failed to set tsadc clk rate to 4000000Hz\n");
++		return error;
++	}
++	devm_clk_put(&pdev->dev, clk);
++
++	return 0;
++}
++
+ static const struct rockchip_tsadc_chip px30_tsadc_data = {
+ 	/* cpu, gpu */
+ 	.chn_offset = 0,
+@@ -1189,6 +1233,52 @@ static const struct rockchip_tsadc_chip rk3288_tsadc_data = {
+ 	},
+ };
+ 
++static const struct rockchip_tsadc_chip rk3308_tsadc_data = {
++	/* cpu, gpu */
++	.chn_offset = 0,
++	.chn_num = 2, /* two channels for tsadc */
++	.grf_required = false,
++	.tshut_mode = TSHUT_MODE_CRU, /* default TSHUT via CRU */
++	.tshut_temp = 95000,
++	.initialize = rk_tsadcv2_initialize,
++	.irq_ack = rk_tsadcv3_irq_ack,
++	.control = rk_tsadcv3_control,
++	.get_temp = rk_tsadcv2_get_temp,
++	.set_alarm_temp = rk_tsadcv2_alarm_temp,
++	.set_tshut_temp = rk_tsadcv2_tshut_temp,
++	.set_tshut_mode = rk_tsadcv2_tshut_mode,
++	.table = {
++		.id = rk3328_code_table,
++		.length = ARRAY_SIZE(rk3328_code_table),
++		.data_mask = TSADCV2_DATA_MASK,
++		.mode = ADC_INCREMENT,
++	},
++};
++
++static const struct rockchip_tsadc_chip rk3308bs_tsadc_data = {
++	/* cpu */
++	.chn_offset = 0,
++	.chn_num = 1, /* one channel for tsadc */
++	.conversion_time = 2100, /* us */
++	.grf_required = false,
++	.tshut_mode = TSHUT_MODE_CRU, /* default TSHUT via CRU */
++	.tshut_temp = 95000,
++	.initialize = rk_tsadcv2_initialize,
++	.irq_ack = rk_tsadcv3_irq_ack,
++	.control = rk_tsadcv2_control,
++	.get_temp = rk_tsadcv2_get_temp,
++	.set_alarm_temp = rk_tsadcv2_alarm_temp,
++	.set_tshut_temp = rk_tsadcv2_tshut_temp,
++	.set_tshut_mode = rk_tsadcv2_tshut_mode,
++	.set_clk_rate = rk_tsadcv1_set_clk_rate,
++	.table = {
++		.k_num = 2699,
++		.b_num = 2796,
++		.data_mask = TSADCV2_DATA_MASK,
++		.mode = ADC_INCREMENT,
++	},
++};
++
+ static const struct rockchip_tsadc_chip rk3328_tsadc_data = {
+ 	/* cpu */
+ 	.chn_offset = 0,
+@@ -1367,6 +1457,14 @@ static const struct of_device_id of_rockchip_thermal_match[] = {
+ 		.compatible = "rockchip,rk3288-tsadc",
+ 		.data = (void *)&rk3288_tsadc_data,
+ 	},
++	{
++		.compatible = "rockchip,rk3308-tsadc",
++		.data = (void *)&rk3308_tsadc_data,
++	},
++	{
++		.compatible = "rockchip,rk3308bs-tsadc",
++		.data = (void *)&rk3308bs_tsadc_data,
++	},
+ 	{
+ 		.compatible = "rockchip,rk3328-tsadc",
+ 		.data = (void *)&rk3328_tsadc_data,
+@@ -1743,6 +1841,28 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+ 		return dev_err_probe(&pdev->dev, error,
+ 				"failed to parse device tree data\n");
+ 
++	/*
++	 * RK3308 and RK3308B share the "rockchip,rk3308-tsadc" compatible.
++	 * RK3308BS has a single CPU temperature channel and a different
++	 * linear conversion; identify it from GRF_CHIP_ID (0xff000800).
++	 */
++	if ((thermal->chip == &rk3308_tsadc_data ||
++	     thermal->chip == &rk3308bs_tsadc_data) &&
++	    !IS_ERR_OR_NULL(thermal->grf)) {
++		u32 chip_id;
++
++		if (!regmap_read(thermal->grf, 0x800, &chip_id) &&
++		    chip_id == 0x3308c)
++			thermal->chip = &rk3308bs_tsadc_data;
++	}
++
++	if (thermal->chip->set_clk_rate) {
++		error = thermal->chip->set_clk_rate(pdev);
++		if (error)
++			return dev_err_probe(&pdev->dev, error,
++					     "failed to set tsadc clock rate\n");
++	}
++
+ 	thermal->chip->initialize(thermal->grf, thermal->regs,
+ 				  thermal->tshut_polarity);
+ 
+@@ -1775,6 +1895,9 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+ 		return error;
+ 
+ 	thermal->chip->control(thermal->regs, true);
++	if (thermal->chip->conversion_time)
++		usleep_range(thermal->chip->conversion_time,
++			     thermal->chip->conversion_time + 50);
+ 
+ 	for (i = 0; i < thermal->chip->chn_num; i++) {
+ 		rockchip_thermal_toggle_sensor(&thermal->sensors[i], true);
+@@ -1864,6 +1987,9 @@ static int __maybe_unused rockchip_thermal_resume(struct device *dev)
+ 	}
+ 
+ 	thermal->chip->control(thermal->regs, true);
++	if (thermal->chip->conversion_time)
++		usleep_range(thermal->chip->conversion_time,
++			     thermal->chip->conversion_time + 50);
+ 
+ 	for (i = 0; i < thermal->chip->chn_num; i++)
+ 		rockchip_thermal_toggle_sensor(&thermal->sensors[i], true);

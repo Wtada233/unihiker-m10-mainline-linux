@@ -19,6 +19,7 @@
 - eMMC `mmcblk1` p1–p5、ext4 rootfs、USB DWC2 gadget、RNDIS/ECM/br0 `10.1.2.3` + SSH
 - SPI ILI9341 LCD（fbtft/fb_ili9341 built-in，`/dev/fb0` + fbcon tty1）+ Xorg fbdev + PyboardGUI（`NRestarts=0`）
 - 触摸 `ns2009`（`/dev/input/touchscreen`）、gpio-keys、LEDs、watchdog、ramoops/pstore
+- 温度传感器 RK3308BS：移植 vendor 4.4/6.1 `rockchip_thermal` 的 `rk3308`/`rk3308bs` 支持（通过 GRF_CHIP_ID `0xff000800 == 0x3308c` 识别 BS，单 CPU 通道，线性转换 k=2699/b=2796，TSADC 时钟 4MHz）；实测 `/sys/class/thermal/thermal_zone0` 为 `soc-thermal`，温度读数约 `29600`（29.6°C）
 - WiFi RTL8723DS（`rtw88_8723ds`，`wlan0` 可扫描；efuse 无 MAC，按板持久化 `/data/wifimac.txt` 后由 udev 设置）
 - 蓝牙 RTL8723DS（`hci_uart`+`btrtl` serdev H5，`hci0` UP RUNNING，BD `00:E0:4C:23:99:87`）
 - 音频 RK3308 codec + `rk3308-i2s-tdm` + simple-audio-card（`/proc/asound/cards` 有 `rockchip,rk3308-acodec`）
@@ -40,6 +41,7 @@
   - `0004-ASoC-rk3308-codec-vendor-clock-and-reset-names.patch`
   - `0005-8250_dw-rk3308-clock-and-no-dma.patch`
   - `0006-pinctrl-rockchip-tolerate-unsupported-drive-strength.patch`
+  - `0007-thermal-rockchip-add-rk3308-and-rk3308bs-tsadc-support.patch`
 - `boot/boot.cmd.mainline`、`boot/uEnv.txt.mainline`（`@INITRDSIZE@` 由构建时替换）、`boot/initramfs-init.c`、`boot/initramfs-debug-init.c`
 - `scripts/fetch-sources.sh`、`scripts/build-in-container.sh`、`scripts/verify.sh`
 - `DEBUGGING.md`：调试记录、UNIHIKER 6.1 内核魔改清单
@@ -75,13 +77,13 @@ apt-mark hold unihiker-kernel-7.4.0
 
 ## 产物（`out/`）
 
-- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `f4c26ec20ad54a00354e25a6c9a5310f41093f738a8c2020faf7b2c663552af0`
-- `Image-7.4.0`：15M（15650824 bytes），sha256 `1dc06c126719c0f8b21e2c0251c64cc2dba125fea3be32572ed71321462fd3b6`
+- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `cc5575b2d1798179be8e856db2e17448539e8e382f8bd5d962e957d6b1406bf5`
+- `Image-7.4.0`：15M（15650824 bytes），sha256 `67956f12ef1f33a9e59724ab977d15cb80c7c963d064ebdc7c7a30eae108b482`
 - `config-7.4.0`：sha256 `ce86e4afb40bd9b12044bc87db76270b9dbe4fd8c3a50f2a0491972b2e4181c8`
-- `initrd.img-7.4.0`：sha256 `e2af1ff2453d88e70a937f6304317409916a8cbf034d0bbc06990109b169d4d3`
+- `initrd.img-7.4.0`：sha256 `9eebf21ab9ee0b33f108b10becabcc9696e5edf59c0f2410ee4d607d0cdd59b8`
 - `boot.cmd` sha256 `2ac3f86af73669c5fbf0162f2eca0a79a5a964cc9ec3b0c12343bb285881a256`，`boot.scr` sha256 `ed98bbcd44117ec999799f6c0dad7b0e026c323cc9ef3bff07ebf7cf30ee6ff8`
-- `uEnv.txt` sha256 `9fdfbdd453d8bf043db867bd59c363de4fc56176f1835c18b765422ed42a019c`
-- `modules-7.4.0.tar.gz`：1.3M，sha256 `0ccf09b974308d413de13e9a49c64842a2b1e52fee986b080804af6b1618739f`
+- `uEnv.txt` sha256 `f21028cf6d024ff02a8ed2b74c9f36c1b948bd9fbe5155dfa67cecf4c50729b7`
+- `modules-7.4.0.tar.gz`：1.3M，sha256 `c4a8f7979d8c5c2dae050b0e4d562bfa1f73ad94c8455c24fe309d262e99a3df`
 - `pinpong_linux_module.ko`：sha256 `793a0ad6a0cb2f183fb4db0730b2052828fac67a22f39ed2b63e30a462d7b845`
 - `rk3308-m10-mainline.dtbo`：sha256 `4cccd7c03922302f6b4ae9f21015049117f58cd98adba5a70c858251093842ad`
 - `boot.scr`、`boot.cmd`、`uEnv.txt`、`rk3308bs-unihikerM10.dtb`、`initrd-debug.img`、`vmlinux-7.4.0`、`System.map-7.4.0`、`SHA256SUMS`
