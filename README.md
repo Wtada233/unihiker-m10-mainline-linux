@@ -6,11 +6,12 @@
 
 - 系统只保留 mainline `7.4.0`：原 vendor `unihiker-kernel-6.1.118` 已 purge，`/boot` 只剩 7.4 的启动文件和 dtb/overlay，`/lib/modules` 只有 `7.4.0`（backup rootfs 的 6.1.118 残留已删，dpkg 记录已对齐新包）；`apt-mark showhold` 只有 `unihiker-kernel-7.4.0`。
 - `/etc/rk3308bs` 已删除；vendor `usb-rndis-ether.sh` 的 USB MAC 持久化路径改为 `/data/usb-ether-mac.conf`（backup rootfs 也已同步脚本并删除 `/etc/rk3308bs`）。
-- backup rootfs 已按审查结果清理：purge `rockchip-overlay` 与 9 个 `rc` 残留包、删除无主 `/etc/initramfs/post-update.d/update-uenv` 和 `/etc/kernel/cmdline`、`regulatory.db` 切到上游版本（`update-alternatives` 手动模式），`/etc/modules` 移除 `fbtft_device`，`maint` hold `unihiker-kernel-7.4.0`；内核包新增 `/boot/config-7.4.0`，postinst 保留已有 `extraargs=`。可用 `scripts/prepare-rootfs.sh <rootfs>` 幂等复现 rootfs 清理。
+- backup rootfs 已按审查结果清理：purge `rockchip-overlay` 与 9 个 `rc` 残留包、删除无主 `/etc/initramfs/post-update.d/update-uenv` 和 `/etc/kernel/cmdline`、`regulatory.db` 切到上游版本（`update-alternatives` 手动模式），`/etc/modules` 移除 `fbtft_device`，`maint` hold `unihiker-kernel-7.4.0`；内核包新增 `/boot/config-7.4.0`，postinst 保留已有 `extraargs=`。
 - **内核已精简为 UNIHIKER/RK3308 专用配置**：配置以 vendor 的 `unihikerM10_linux_defconfig` 为底，用 mainline 7.4 的 Kconfig 工具解析依赖后，再用 `savedefconfig` 导出 `configs/unihikerM10_mainline_defconfig`（315 行）；构建脚本用 `make unihikerM10_mainline_defconfig`，不再手工改 `.config`。
   - `CONFIG_ARCH_TEGRA` 等其它 ARM64 平台全部关闭；构建日志里只有空目录归档 `AR drivers/*/tegra/built-in.a`，没有 Tegra 代码编译。
   - Image 从 51M 降到 **15M**，deb 从 38M 降到 **7.2M**，内核模块从 ~1600 个降到 **37 个 `.ko`**（含随内核包构建并安装到 `/lib/modules/7.4.0/updates/` 的 pinpong 模块）。
   - 屏幕驱动 `BACKLIGHT_CLASS_DEVICE=y`、`FB_TFT=y`、`FB_TFT_ILI9341=y` 编入内核（`modules.builtin` 包含 fbtft/fb_ili9341/backlight），启动早期即出现 `/dev/fb0` + fbcon `tty1` 日志；`boot.cmd` 用 `panic=0` 保留 panic 输出，initrd 失败信息写 `/dev/kmsg` 和 `/dev/tty1` 并延迟 30 秒重启。
+  - `CONFIG_IKCONFIG=y`、`CONFIG_IKCONFIG_PROC=y`：运行时可从 `/proc/config.gz` 读取内核配置（同时包内和 `/boot/config-7.4.0` 也有）。
 
 硬件支持（全部实测正常，`systemctl --failed` 为空）：
 
@@ -39,7 +40,7 @@
   - `0005-8250_dw-rk3308-clock-and-no-dma.patch`
   - `0006-pinctrl-rockchip-tolerate-unsupported-drive-strength.patch`
 - `boot/boot.cmd.mainline`、`boot/uEnv.txt.mainline`（`@INITRDSIZE@` 由构建时替换）、`boot/initramfs-init.c`、`boot/initramfs-debug-init.c`
-- `scripts/fetch-sources.sh`、`scripts/build-in-container.sh`、`scripts/verify.sh`、`scripts/prepare-rootfs.sh`（rootfs 发布清理：purge rockchip-overlay/残留 rc 包、删孤儿 initramfs 钩子/cmdline、切 regulatory.db upstream）
+- `scripts/fetch-sources.sh`、`scripts/build-in-container.sh`、`scripts/verify.sh`
 - `DEBUGGING.md`：调试记录、UNIHIKER 6.1 内核魔改清单
 - `pinpong-module/`：反编译重建的 pinpong 驱动源码 submodule（`https://github.com/Wtada233/unihiker-m10-pinpong-module`）
 
@@ -73,13 +74,13 @@ apt-mark hold unihiker-kernel-7.4.0
 
 ## 产物（`out/`）
 
-- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `3588a7794287caa37fc1ca99ccdd20326f506e9457105d8f0109a4d849a49489`
-- `Image-7.4.0`：15M（15585288 bytes），sha256 `44420258c1fe6953b8adec7d58bb7b1ea2e22191886521d0773e26850bc75860`
-- `config-7.4.0`：sha256 `918c3ac2c754f3c8e8e43e48e37fe27be74cb7b5b85c156e8c0aff3d65b34948`
-- `initrd.img-7.4.0`：sha256 `48e9e238b21cb1722557da6dfe28fc687511fff4e583bcaf56518f55c418fdb3`
+- `unihiker-kernel-7.4.0_7.4.0-1+unihiker0.6.0_arm64.deb`：7.2M，sha256 `17bcd1a916df034883337f45dcccb5724d45ea638bb7b3307b8f89c083d60595`
+- `Image-7.4.0`：15M（15650824 bytes），sha256 `c3a97ba4452fe9897dd0e31513d32a93a09a3b9d14998297d69e21d5b89ff88c`
+- `config-7.4.0`：sha256 `84b39787155c6c6909cc606f967ac26ff24e70d2607be822f4540f82b722cfa3`
+- `initrd.img-7.4.0`：sha256 `45836576725a6ea017a800834b4bcf7d004ea098590a8b6ecce3751c1ae652dc`
 - `boot.cmd` sha256 `2ac3f86af73669c5fbf0162f2eca0a79a5a964cc9ec3b0c12343bb285881a256`，`boot.scr` sha256 `ed98bbcd44117ec999799f6c0dad7b0e026c323cc9ef3bff07ebf7cf30ee6ff8`
 - `uEnv.txt` sha256 `f21028cf6d024ff02a8ed2b74c9f36c1b948bd9fbe5155dfa67cecf4c50729b7`
-- `modules-7.4.0.tar.gz`：1.3M，sha256 `395bd6bee3630d22c0a4dedf1f774d61fd845b0631a5025b07eb933aea590e18`
+- `modules-7.4.0.tar.gz`：1.3M，sha256 `0ccf09b974308d413de13e9a49c64842a2b1e52fee986b080804af6b1618739f`
 - `pinpong_linux_module.ko`：sha256 `793a0ad6a0cb2f183fb4db0730b2052828fac67a22f39ed2b63e30a462d7b845`
 - `rk3308-m10-mainline.dtbo`：sha256 `4cccd7c03922302f6b4ae9f21015049117f58cd98adba5a70c858251093842ad`
 - `boot.scr`、`boot.cmd`、`uEnv.txt`、`rk3308bs-unihikerM10.dtb`、`initrd-debug.img`、`vmlinux-7.4.0`、`System.map-7.4.0`、`SHA256SUMS`
