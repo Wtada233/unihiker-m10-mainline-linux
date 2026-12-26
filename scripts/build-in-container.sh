@@ -126,6 +126,7 @@ install -D -m 644 "$OUT/rk3308-m10-mainline.dtbo" \
 install -D -m 644 "$OUT/boot.cmd" "$BOOTSTAGE/boot.cmd"
 install -D -m 644 "$OUT/boot.scr" "$BOOTSTAGE/boot.scr"
 install -D -m 644 "$OUT/uEnv.txt" "$BOOTSTAGE/uEnv.txt"
+install -D -m 644 "$KOBJ/.config" "$BOOTSTAGE/config-$KREL"
 
 install -D -m 644 "$ROOT/assets/firmware/rtw88/rtw8723d_fw.bin" \
     "$PKGROOT/lib/firmware/rtw88/rtw8723d_fw.bin"

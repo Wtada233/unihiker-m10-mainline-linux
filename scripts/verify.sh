@@ -81,6 +81,7 @@ dpkg-deb -e "$DEB" "$PROOT/DEBIAN"
 BSTAGE="$PROOT/usr/lib/unihiker-kernel/$KREL/boot"
 [ -f "$BSTAGE/vmlinuz-$KREL" ]
 [ -f "$BSTAGE/initrd.img-$KREL" ]
+[ -f "$BSTAGE/config-$KREL" ]
 [ -f "$BSTAGE/boot.cmd" ]
 [ -f "$BSTAGE/boot.scr" ]
 [ -f "$BSTAGE/uEnv.txt" ]
@@ -94,6 +95,7 @@ grep -qx 'hci_uart' "$PROOT/etc/modules-load.d/unihiker-mainline.conf"
 
 cmp -s "$OUT/Image-$KREL" "$BSTAGE/vmlinuz-$KREL"
 cmp -s "$OUT/initrd.img-$KREL" "$BSTAGE/initrd.img-$KREL"
+cmp -s "$OUT/config-$KREL" "$BSTAGE/config-$KREL"
 cmp -s "$OUT/boot.cmd" "$BSTAGE/boot.cmd"
 cmp -s "$OUT/boot.scr" "$BSTAGE/boot.scr"
 cmp -s "$OUT/uEnv.txt" "$BSTAGE/uEnv.txt"

@@ -5,16 +5,30 @@ SRC="/usr/lib/unihiker-kernel/$KREL/boot"
 DST="/boot"
 
 if [ -d "$SRC" ] && [ -d "$DST" ]; then
+    OLD_EXTRAARGS=""
+    if [ -f "$DST/uEnv.txt" ]; then
+        OLD_EXTRAARGS="$(sed -n 's/^extraargs=//p' "$DST/uEnv.txt" | head -n 1)"
+    fi
     mkdir -p "$DST/dtbs/$KREL/rockchip/overlay"
     cp -f "$SRC/vmlinuz-$KREL" "$DST/vmlinuz-$KREL"
     cp -f "$SRC/initrd.img-$KREL" "$DST/initrd.img-$KREL"
+    cp -f "$SRC/config-$KREL" "$DST/config-$KREL"
     cp -f "$SRC/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb" \
         "$DST/dtbs/$KREL/rockchip/rk3308bs-unihikerM10.dtb"
     cp -f "$SRC/dtbs/$KREL/rockchip/overlay/rk3308-m10-mainline.dtbo" \
         "$DST/dtbs/$KREL/rockchip/overlay/rk3308-m10-mainline.dtbo"
     cp -f "$SRC/boot.cmd" "$DST/boot.cmd"
     cp -f "$SRC/boot.scr" "$DST/boot.scr"
-    cp -f "$SRC/uEnv.txt" "$DST/uEnv.txt"
+    if [ -n "$OLD_EXTRAARGS" ]; then
+        TMP_ENV="/tmp/uEnv.txt.unihiker.$$"
+        awk -v extra="$OLD_EXTRAARGS" \
+            '{ if ($0 ~ /^extraargs=/) print "extraargs=" extra; else print }' \
+            "$SRC/uEnv.txt" > "$TMP_ENV"
+        cp -f "$TMP_ENV" "$DST/uEnv.txt"
+        rm -f "$TMP_ENV"
+    else
+        cp -f "$SRC/uEnv.txt" "$DST/uEnv.txt"
+    fi
     sync
 fi
 exit 0
